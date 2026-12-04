@@ -124,14 +124,13 @@ func (a *Agent) reconcile(ctx context.Context, obj interface{}) {
 	current := parseEndpoints(ep, in)
 	old := a.snapshotKnown(key)
 
-	// Only track successfully-registered endpoints so failures retry on next resync.
+	// Register on every reconcile, not only when the endpoint set changes.
+	// Registration is idempotent, and this lets an agent repopulate a registry
+	// that restarted or lost its in-memory state. Only successfully registered
+	// endpoints are tracked so failures retry on the next resync.
 	newKnown := make(map[string]Endpoint, len(current))
 
 	for epKey, entry := range current {
-		if _, exists := old[epKey]; exists {
-			newKnown[epKey] = entry
-			continue
-		}
 		_, err := a.rpc.RegisterService(ctx, &pb.RegisterServiceRequest{
 			Account:               in.account,
 			ServiceName:           in.serviceName,
