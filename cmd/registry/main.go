@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/rydzu/ainfra/lb/internal/auth"
 	"github.com/rydzu/ainfra/lb/internal/buildinfo"
 	lbtelemetry "github.com/rydzu/ainfra/lb/internal/telemetry"
 	"github.com/rydzu/ainfra/lb/internal/tlsutil"
@@ -152,9 +153,17 @@ func newRegistryGRPCServer(state *registry.State, authToken string, tlsCfg *tls.
 // newRegistryHTTPServer builds the registry HTTP server. TLS is applied by the
 // caller wrapping the listener with tls.NewListener.
 func newRegistryHTTPServer(addr string, state *registry.State, authToken string) *http.Server {
+	handlerOpts := registry.HandlerOptions{AuthToken: authToken, PublicUI: true}
+	authCfg := auth.ConfigFromEnv()
+	authCfg.ServiceToken = authToken
+	if authn, err := auth.New(context.Background(), authCfg); err == nil && authn != nil {
+		handlerOpts.Auth = authn.Wrap
+	} else if err != nil {
+		log.Printf("WARNING: SSO auth disabled: %v", err)
+	}
 	return &http.Server{
 		Addr:              addr,
-		Handler:           registry.HTTPServicesHandlerWithAuth(state, authToken),
+		Handler:           registry.HTTPServicesHandlerWithOptions(state, handlerOpts),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      60 * time.Second,

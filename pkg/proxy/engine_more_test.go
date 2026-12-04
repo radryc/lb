@@ -497,6 +497,7 @@ func TestHandleConnDrainingCleanup(t *testing.T) {
 	}
 
 	b.markDraining()
+	b.markRemoveWhenIdle()
 	_ = conn.Close()
 
 	deadline = time.Now().Add(2 * time.Second)
