@@ -18,9 +18,24 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          path: lb
+      - uses: actions/checkout@v7
+        with:
+          repository: radryc/monofs
+          path: monofs
+      - uses: actions/checkout@v7
+        with:
+          repository: radryc/kvs
+          path: kvs
+      - uses: actions/checkout@v7
+        with:
+          repository: radryc/cfg
+          path: cfg
       - uses: actions/setup-go@v7
         with:
-          go-version-file: go.mod
-          cache-dependency-path: go.sum
+          go-version-file: lb/go.mod
+          cache-dependency-path: lb/go.sum
       - name: Run tests
+        working-directory: lb
         run: go test ./...
