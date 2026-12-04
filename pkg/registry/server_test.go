@@ -48,8 +48,8 @@ func TestServicesUIUsesStrataTheme(t *testing.T) {
 		`prefers-color-scheme: light`,
 		`s-topbar`,
 		`theme-picker`,
-		`prometheus-edge`,
-		`:9091`,
+		`lbKpiRoutes`,
+		`lbRouteBody`,
 	} {
 		if !strings.Contains(html, want) {
 			t.Errorf("UI is missing %q", want)
@@ -78,7 +78,7 @@ func TestServicesUIServesEmbeddedFonts(t *testing.T) {
 	}
 }
 
-func TestServicesUISanitizesHostHeader(t *testing.T) {
+func TestServicesUIShellIgnoresHostHeader(t *testing.T) {
 	state := NewState(30000, 32767)
 	if _, err := state.Register(&pb.RegisterServiceRequest{
 		ServiceName:           "web-app",
@@ -88,42 +88,16 @@ func TestServicesUISanitizesHostHeader(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("register service: %v", err)
 	}
-
 	handler := HTTPServicesHandler(state)
-
-	cases := []struct {
-		name     string
-		host     string
-		wantHref string
-	}{
-		{"normal host with port", "edge.internal:8081", `href="http://edge.internal:9091"`},
-		{"normal host without port", "edge.internal", `href="http://edge.internal:9091"`},
-		{"ipv6 with port", "[::1]:8081", `href="http://[::1]:9091"`},
-		{"crlf injection", "evil.com\r\nX-Injected: 1", `href="http://localhost:9091"`},
-		{"xss injection", `evil.com"><script>alert(1)</script>`, `href="http://localhost:9091"`},
-		{"path injection", "evil.com/phish?x=1#y", `href="http://localhost:9091"`},
-		{"userinfo injection", "user@evil.com", `href="http://localhost:9091"`},
-		{"empty host", "", `href="http://localhost:9091"`},
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Host = "evil.com\r\nX-Injected: 1"
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d", rec.Code)
 	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			req := httptest.NewRequest(http.MethodGet, "/", nil)
-			req.Host = tc.host
-			rec := httptest.NewRecorder()
-			handler.ServeHTTP(rec, req)
-
-			if rec.Code != http.StatusOK {
-				t.Fatalf("status = %d, want 200", rec.Code)
-			}
-			body := rec.Body.String()
-			if !strings.Contains(body, tc.wantHref) {
-				t.Errorf("response missing %q; body:\n%s", tc.wantHref, body)
-			}
-			if strings.Contains(body, "evil.com") {
-				t.Errorf("response leaked unsanitized host in body:\n%s", body)
-			}
-		})
+	if strings.Contains(rec.Body.String(), "evil.com") {
+		t.Fatal("shell leaked the request host")
 	}
 }
 
@@ -216,5 +190,20 @@ func TestBearerAuthUnaryInterceptor(t *testing.T) {
 	regInfo := &grpc.UnaryServerInfo{FullMethod: "/lb.DiscoveryRegistry/RegisterService"}
 	if resp, err := openInterceptor(context.Background(), nil, regInfo, okHandler); err != nil || resp != "ok" {
 		t.Fatalf("RegisterService with empty token config: resp=%v, err=%v", resp, err)
+	}
+}
+
+func TestPublicUIRedirectsAuthPathWithoutSSO(t *testing.T) {
+	state := NewState(30000, 32767)
+	handler := HTTPServicesHandlerWithStats(state, "secret", &fakeStats{})
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/auth/login", nil))
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/" {
+		t.Fatalf("GET /auth/login = %d location=%q, want 303 /", rec.Code, rec.Header().Get("Location"))
+	}
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET / = %d, want 200", rec.Code)
 	}
 }

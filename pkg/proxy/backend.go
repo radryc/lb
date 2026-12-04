@@ -21,9 +21,11 @@ type backend struct {
 	ip   string
 	port int32
 
-	state         atomic.Int32
-	activeConns   atomic.Int64
-	consecFailure atomic.Int32
+	state           atomic.Int32
+	activeConns     atomic.Int64
+	consecFailure   atomic.Int32
+	operatorDrained atomic.Bool
+	removeWhenIdle  atomic.Bool
 }
 
 func newBackend(ip string, port int32) *backend {
@@ -50,6 +52,43 @@ func (b *backend) markDraining() {
 
 func (b *backend) markActive() {
 	b.state.Store(int32(stateActive))
+	b.removeWhenIdle.Store(false)
+}
+
+// setOperatorDrained toggles an operator-owned drain. It is intentionally
+// separate from markDraining: an operator drain keeps the backend registered
+// so it can be restored, while a source-removal drain is deleted once idle.
+func (b *backend) setOperatorDrained(drained bool) {
+	b.removeWhenIdle.Store(false)
+	b.operatorDrained.Store(drained)
+	if drained {
+		b.markDraining()
+		return
+	}
+	b.markActive()
+}
+
+func (b *backend) isOperatorDrained() bool {
+	return b.operatorDrained.Load()
+}
+
+func (b *backend) markRemoveWhenIdle() {
+	b.removeWhenIdle.Store(true)
+}
+
+func (b *backend) shouldRemoveWhenIdle() bool {
+	return b.removeWhenIdle.Load()
+}
+
+func (b *backend) stateLabel() string {
+	switch backendState(b.state.Load()) {
+	case stateDraining:
+		return "draining"
+	case stateUnhealthy:
+		return "unhealthy"
+	default:
+		return "active"
+	}
 }
 
 func (b *backend) markUnhealthy() bool {

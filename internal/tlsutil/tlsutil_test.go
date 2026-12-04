@@ -105,3 +105,99 @@ func TestResolveRejectsInvalidMode(t *testing.T) {
 		t.Fatal("expected an error for an invalid STRATA_TLS_MODE")
 	}
 }
+
+func clearKVSTLSEnv(t *testing.T) {
+	t.Helper()
+	for _, key := range []string{
+		"LB_KVS_TLS_MODE",
+		"LB_KVS_TLS_CA_FILE",
+		"LB_KVS_TLS_CERT_FILE",
+		"LB_KVS_TLS_KEY_FILE",
+		"LB_KVS_TLS_SERVER_NAME",
+	} {
+		t.Setenv(key, "")
+	}
+}
+
+func TestKVSClientConfigPlaintextWhenNoCA(t *testing.T) {
+	clearStrataEnv(t)
+	clearKVSTLSEnv(t)
+	missing := t.TempDir()
+	t.Setenv("LB_KVS_TLS_CA_FILE", missing+"/ca.crt")
+	t.Setenv("LB_KVS_TLS_CERT_FILE", missing+"/tls.crt")
+	t.Setenv("LB_KVS_TLS_KEY_FILE", missing+"/tls.key")
+
+	cfg, err := KVSClientConfig()
+	if err != nil {
+		t.Fatalf("KVSClientConfig: %v", err)
+	}
+	if cfg != nil {
+		t.Fatal("missing CA file must leave the KVS client in plaintext")
+	}
+}
+
+func TestKVSClientConfigUsesMountedCertificate(t *testing.T) {
+	clearStrataEnv(t)
+	clearKVSTLSEnv(t)
+	bundle := generateBundle(t)
+	identity := bundle.Services["svc"]
+	t.Setenv("LB_KVS_TLS_CA_FILE", bundle.CAFile)
+	t.Setenv("LB_KVS_TLS_CERT_FILE", identity.CertFile)
+	t.Setenv("LB_KVS_TLS_KEY_FILE", identity.KeyFile)
+	t.Setenv("LB_KVS_TLS_SERVER_NAME", "node-a.monofs.svc.cluster.local")
+
+	cfg, err := KVSClientConfig()
+	if err != nil {
+		t.Fatalf("KVSClientConfig: %v", err)
+	}
+	if cfg == nil {
+		t.Fatal("a mounted CA bundle must enable TLS")
+	}
+	if cfg.RootCAs == nil {
+		t.Fatal("expected the mounted CA bundle to be used")
+	}
+	if cfg.ServerName != "node-a.monofs.svc.cluster.local" {
+		t.Fatalf("server name = %q", cfg.ServerName)
+	}
+	if cfg.GetClientCertificate == nil {
+		t.Fatal("expected the mounted client certificate to be used")
+	}
+}
+
+func TestKVSClientConfigRequiredNeedsCA(t *testing.T) {
+	clearStrataEnv(t)
+	clearKVSTLSEnv(t)
+	missing := t.TempDir()
+	t.Setenv("LB_KVS_TLS_MODE", "required")
+	t.Setenv("LB_KVS_TLS_CA_FILE", missing+"/ca.crt")
+
+	if _, err := KVSClientConfig(); err == nil {
+		t.Fatal("required mode must fail when the CA bundle is missing")
+	}
+}
+
+func TestKVSClientConfigOffDisablesTLS(t *testing.T) {
+	clearStrataEnv(t)
+	clearKVSTLSEnv(t)
+	bundle := generateBundle(t)
+	t.Setenv("LB_KVS_TLS_MODE", "off")
+	t.Setenv("LB_KVS_TLS_CA_FILE", bundle.CAFile)
+
+	cfg, err := KVSClientConfig()
+	if err != nil {
+		t.Fatalf("KVSClientConfig: %v", err)
+	}
+	if cfg != nil {
+		t.Fatal("mode=off must force plaintext")
+	}
+}
+
+func TestKVSClientConfigRejectsInvalidMode(t *testing.T) {
+	clearStrataEnv(t)
+	clearKVSTLSEnv(t)
+	t.Setenv("LB_KVS_TLS_MODE", "sometimes")
+
+	if _, err := KVSClientConfig(); err == nil {
+		t.Fatal("expected an error for an invalid LB_KVS_TLS_MODE")
+	}
+}

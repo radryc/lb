@@ -107,6 +107,60 @@ func Resolve(legacy Legacy) (Settings, error) {
 	}, nil
 }
 
+// KVSClientConfig builds the TLS configuration used to reach the MonoFS/KVS
+// gRPC endpoint. The edge data plane may stay plaintext (for local clients)
+// while the control plane (operator drains) uses mTLS, so this deliberately
+// does not reuse the STRATA_TLS_* server settings. In optional mode (the
+// default) TLS is enabled when a CA bundle is present, mirroring the MonoFS
+// nodes' own optional-mode behaviour.
+func KVSClientConfig() (*tls.Config, error) {
+	mode := strings.ToLower(strings.TrimSpace(os.Getenv("LB_KVS_TLS_MODE")))
+	if mode == "" {
+		mode = "optional"
+	}
+	switch mode {
+	case "off":
+		return nil, nil
+	case "optional", "required":
+	default:
+		return nil, fmt.Errorf("lb: invalid LB_KVS_TLS_MODE %q (want off, optional or required)", mode)
+	}
+
+	caFile := firstNonEmpty(os.Getenv("LB_KVS_TLS_CA_FILE"), os.Getenv("STRATA_TLS_CA_FILE"), tlsx.DefaultCAFile)
+	certFile := firstNonEmpty(os.Getenv("LB_KVS_TLS_CERT_FILE"), os.Getenv("STRATA_TLS_CERT_FILE"), tlsx.DefaultCertFile)
+	keyFile := firstNonEmpty(os.Getenv("LB_KVS_TLS_KEY_FILE"), os.Getenv("STRATA_TLS_KEY_FILE"), tlsx.DefaultKeyFile)
+	serverName := strings.TrimSpace(os.Getenv("LB_KVS_TLS_SERVER_NAME"))
+
+	if !fileExists(caFile) {
+		if mode == "required" {
+			return nil, fmt.Errorf("lb: LB_KVS_TLS_MODE=required needs a CA bundle at %q", caFile)
+		}
+		// No certificate mounted (for example a plaintext bootstrap) — fall
+		// back to the plaintext KVS endpoint.
+		return nil, nil
+	}
+
+	cfg := tlsx.ClientConfig{CAFile: caFile, ServerName: serverName}
+	if fileExists(certFile) && fileExists(keyFile) {
+		cfg.CertFile, cfg.KeyFile = certFile, keyFile
+	}
+	return tlsx.NewClientTLSConfig(cfg)
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if value = strings.TrimSpace(value); value != "" {
+			return value
+		}
+	}
+	return ""
+}
+
+func fileExists(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && !info.IsDir()
+}
+
 // LegacyClientConfig builds the outbound TLS client configuration used before
 // the STRATA_TLS_* contract existed. Certificates are verified against the
 // system trust store by default; caFile optionally replaces it. Verification

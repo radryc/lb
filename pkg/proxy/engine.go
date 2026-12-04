@@ -25,6 +25,8 @@ type ProxyMetrics struct {
 	activeConnections   metric.Int64UpDownCounter
 	connectionErrors    metric.Int64Counter
 	circuitBreakerTrips metric.Int64Counter
+	operatorDrains      metric.Int64Counter
+	operatorRestores    metric.Int64Counter
 }
 
 func NewProxyMetrics(meter metric.Meter) (*ProxyMetrics, error) {
@@ -40,10 +42,20 @@ func NewProxyMetrics(meter metric.Meter) (*ProxyMetrics, error) {
 	if err != nil {
 		return nil, err
 	}
+	drains, err := meter.Int64Counter("lb.operator.drain.total")
+	if err != nil {
+		return nil, err
+	}
+	restores, err := meter.Int64Counter("lb.operator.restore.total")
+	if err != nil {
+		return nil, err
+	}
 	return &ProxyMetrics{
 		activeConnections:   active,
 		connectionErrors:    errs,
 		circuitBreakerTrips: trips,
+		operatorDrains:      drains,
+		operatorRestores:    restores,
 	}, nil
 }
 
@@ -72,16 +84,41 @@ func (m *ProxyMetrics) addTrip(ctx context.Context, backendIP string, externalPo
 	m.circuitBreakerTrips.Add(ctx, 1, m.attrs(backendIP, externalPort))
 }
 
+func (m *ProxyMetrics) operatorAttrs(kind, externalPort, backend string) metric.AddOption {
+	return metric.WithAttributes(
+		attribute.String("kind", kind),
+		attribute.String("external_port", externalPort),
+		attribute.String("backend", backend),
+	)
+}
+
+func (m *ProxyMetrics) addOperatorDrain(ctx context.Context, kind, externalPort, backend string) {
+	if m == nil {
+		return
+	}
+	m.operatorDrains.Add(ctx, 1, m.operatorAttrs(kind, externalPort, backend))
+}
+
+func (m *ProxyMetrics) addOperatorRestore(ctx context.Context, kind, externalPort, backend string) {
+	if m == nil {
+		return
+	}
+	m.operatorRestores.Add(ctx, 1, m.operatorAttrs(kind, externalPort, backend))
+}
+
 type listenerInstance struct {
 	externalPort int32
+	account      string
+	serviceName  string
 	listener     net.Listener
 	// clientTLS dials backends over TLS when non-nil. It is captured when the
 	// listener is created so a config change requires a listener restart.
 	clientTLS *tls.Config
 
-	mu       sync.RWMutex
-	backends map[string]*backend
-	rr       atomic.Uint64
+	mu              sync.RWMutex
+	backends        map[string]*backend
+	rr              atomic.Uint64
+	operatorDrained atomic.Bool
 }
 
 type Engine struct {
@@ -98,6 +135,15 @@ type Engine struct {
 
 	mu        sync.RWMutex
 	listeners map[int32]*listenerInstance
+
+	latencyMu      sync.Mutex
+	latencySamples [256]float64
+	latencyCount   int
+	latencyNext    int
+
+	drainMu            sync.RWMutex
+	drainRecords       []model.DrainRecord
+	drainAuthoritative bool
 }
 
 // SetRegistryToken configures an optional bearer token for polling the registry HTTP API.
@@ -175,10 +221,12 @@ func (e *Engine) syncState(ctx context.Context) error {
 	}
 
 	desired := make(map[int32]map[string]model.Backend)
+	routeMeta := make(map[int32]model.ServiceRoute)
 	for _, svc := range snapshot.Services {
 		if svc.ExternalPort <= 0 {
 			continue
 		}
+		routeMeta[svc.ExternalPort] = svc
 		if _, ok := desired[svc.ExternalPort]; !ok {
 			desired[svc.ExternalPort] = make(map[string]model.Backend)
 		}
@@ -200,6 +248,10 @@ func (e *Engine) syncState(ctx context.Context) error {
 			}
 			e.listeners[port] = li
 		}
+		if meta, ok := routeMeta[port]; ok {
+			e.listeners[port].account = meta.Account
+			e.listeners[port].serviceName = meta.ServiceName
+		}
 	}
 
 	for port, li := range e.listeners {
@@ -208,6 +260,7 @@ func (e *Engine) syncState(ctx context.Context) error {
 			li.mu.Lock()
 			for k, b := range li.backends {
 				b.markDraining()
+				b.markRemoveWhenIdle()
 				if b.activeConns.Load() == 0 {
 					delete(li.backends, k)
 				}
@@ -225,19 +278,45 @@ func (e *Engine) syncState(ctx context.Context) error {
 		for k, b := range li.backends {
 			if _, keep := d[k]; !keep {
 				b.markDraining()
+				b.markRemoveWhenIdle()
 				if b.activeConns.Load() == 0 {
 					delete(li.backends, k)
 				}
 			}
 		}
+		routeDrained, routeAuthoritative := e.routeDrain(li.account, li.serviceName, port)
+		applyRouteDrain := routeAuthoritative && routeDrained
+		if applyRouteDrain {
+			li.operatorDrained.Store(true)
+		} else if routeAuthoritative {
+			li.operatorDrained.Store(false)
+		}
 		for k, target := range d {
+			backendDrained, backendAuthoritative := e.backendDrain(li.account, li.serviceName, target.TargetIP, target.TargetPort)
+			drained := applyRouteDrain || (backendAuthoritative && backendDrained)
 			if existing, found := li.backends[k]; found {
+				if drained {
+					existing.setOperatorDrained(true)
+					continue
+				}
+				if existing.isOperatorDrained() && (routeAuthoritative || backendAuthoritative) {
+					existing.setOperatorDrained(false)
+					continue
+				}
+				if !routeAuthoritative && !backendAuthoritative && existing.isOperatorDrained() {
+					existing.markDraining()
+					continue
+				}
 				if s := existing.stateValue(); s == stateDraining || s == stateUnhealthy {
 					existing.markActive()
 				}
 				continue
 			}
-			li.backends[k] = newBackend(target.TargetIP, target.TargetPort)
+			next := newBackend(target.TargetIP, target.TargetPort)
+			if drained || (!routeAuthoritative && !backendAuthoritative && li.operatorDrained.Load()) {
+				next.setOperatorDrained(true)
+			}
+			li.backends[k] = next
 		}
 		li.mu.Unlock()
 	}
@@ -297,7 +376,7 @@ func (e *Engine) handleConn(li *listenerInstance, clientConn net.Conn) {
 	defer func() {
 		remaining := b.activeConns.Add(-1)
 		e.metrics.addActive(context.Background(), -1, b.ip, li.externalPort)
-		if b.stateValue() == stateDraining && remaining == 0 {
+		if b.stateValue() == stateDraining && remaining == 0 && b.shouldRemoveWhenIdle() {
 			li.mu.Lock()
 			if current, ok := li.backends[backendMapKey(b.ip, b.port)]; ok && current == b && b.activeConns.Load() == 0 {
 				delete(li.backends, backendMapKey(b.ip, b.port))
@@ -333,6 +412,8 @@ func (e *Engine) handleConn(li *listenerInstance, clientConn net.Conn) {
 // dialBackend connects to a backend, using TLS when the listener was
 // configured for the TLS data plane.
 func (e *Engine) dialBackend(li *listenerInstance, b *backend) (net.Conn, error) {
+	start := time.Now()
+	defer func() { e.recordDial(time.Since(start)) }()
 	if li.clientTLS == nil {
 		return net.DialTimeout("tcp", b.addr(), e.dialTimeout)
 	}

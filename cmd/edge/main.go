@@ -17,9 +17,11 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/rydzu/ainfra/lb/internal/auth"
 	"github.com/rydzu/ainfra/lb/internal/buildinfo"
 	lbtelemetry "github.com/rydzu/ainfra/lb/internal/telemetry"
 	"github.com/rydzu/ainfra/lb/internal/tlsutil"
+	"github.com/rydzu/ainfra/lb/pkg/drains"
 	"github.com/rydzu/ainfra/lb/pkg/pb"
 	"github.com/rydzu/ainfra/lb/pkg/proxy"
 	"github.com/rydzu/ainfra/lb/pkg/registry"
@@ -44,6 +46,12 @@ func main() {
 		maxPort       = flag.Int("max-external-port", 65535, "maximum dynamic external port")
 		proxyProtocol = flag.Bool("proxy-protocol", boolFromEnv("LB_PROXY_PROTOCOL", false), "send PROXY protocol v1 header to backends")
 		authToken     = flag.String("auth-token", envOrDefault("LB_REGISTRY_TOKEN", ""), "optional bearer token required for registry mutations and HTTP endpoints")
+		internalToken = flag.String("internal-token", envOrDefault("LB_INTERNAL_TOKEN", ""), "bearer token used by in-process clients (proxy sync) when the registry API is protected")
+		drainStore    = flag.String("drain-store", envOrDefault("LB_DRAIN_STORE", defaultDrainStore()), "operator drain store: memory or kvs")
+		kvsAddr       = flag.String("kvs-addr", envOrDefault("LB_KVS_ADDR", ""), "KVS gRPC address for durable operator drains")
+		kvsToken      = flag.String("kvs-token", envFirst("LB_KVS_TOKEN", "KVS_AUTH_TOKEN"), "KVS bearer token")
+		kvsPrefix     = flag.String("kvs-prefix", envOrDefault("LB_DRAIN_PREFIX", "/lb/operator-drains/v1"), "KVS prefix for operator drains")
+		drainTTL      = flag.Duration("drain-ttl", durationFromEnv("LB_DRAIN_TTL", 24*time.Hour), "default operator drain TTL (defaults to 24h when unset)")
 		tlsCertFile   = flag.String("tls-cert-file", envOrDefault("LB_TLS_CERT_FILE", ""), "optional TLS certificate file for registry gRPC and HTTP")
 		tlsKeyFile    = flag.String("tls-key-file", envOrDefault("LB_TLS_KEY_FILE", ""), "optional TLS private key file for registry gRPC and HTTP")
 		registryCA    = flag.String("registry-ca-file", envOrDefault("LB_REGISTRY_CA_FILE", ""), "optional CA bundle used to verify the registry TLS certificate (defaults to system roots)")
@@ -131,27 +139,6 @@ func main() {
 		}
 	}()
 
-	httpSrv := &http.Server{
-		Addr:              *registryHTTP,
-		Handler:           registry.HTTPServicesHandlerWithAuth(state, *authToken),
-		ReadHeaderTimeout: 10 * time.Second,
-		ReadTimeout:       30 * time.Second,
-		WriteTimeout:      60 * time.Second,
-		IdleTimeout:       120 * time.Second,
-	}
-	httpLis, err := net.Listen("tcp", *registryHTTP)
-	if err != nil {
-		log.Fatalf("listen registry http %s: %v", *registryHTTP, err)
-	}
-	if settings.Server != nil {
-		httpLis = tls.NewListener(httpLis, settings.Server)
-	}
-	go func() {
-		if serveErr := httpSrv.Serve(httpLis); serveErr != nil && serveErr != http.ErrServerClosed {
-			log.Printf("registry http exited: %v", serveErr)
-		}
-	}()
-
 	tel, err := telemetry.InitMetrics(ctx, *metricsAddr)
 	if err != nil {
 		log.Fatalf("init telemetry: %v", err)
@@ -171,6 +158,11 @@ func main() {
 	engine := proxy.NewEngine(*bindAddress, registryScheme+*registryHTTP, *syncEvery, *dialTimeout, metrics, *proxyProtocol)
 	if strings.TrimSpace(*authToken) != "" {
 		engine.SetRegistryToken(*authToken)
+	} else if strings.TrimSpace(*internalToken) != "" {
+		// In OIDC mode the public registry token is unset (gRPC stays open
+		// for the in-cluster endpoints agent), but the proxy still has to
+		// authenticate to the local HTTP API it polls for snapshots.
+		engine.SetRegistryToken(*internalToken)
 	}
 	if settings.Server != nil {
 		// The data plane follows the same mode as the registry listeners:
@@ -186,6 +178,130 @@ func main() {
 			},
 		})
 	}
+	var drainStoreImpl drains.Store
+	ttl := *drainTTL
+	switch strings.ToLower(strings.TrimSpace(*drainStore)) {
+	case "", "memory":
+		// process-local drains; kept for development and explicit opt-out
+	case "kvs":
+		if strings.TrimSpace(*kvsAddr) == "" {
+			log.Fatalf("LB_DRAIN_STORE=kvs requires --kvs-addr / LB_KVS_ADDR")
+		}
+		// The KVS endpoint is part of the mTLS control plane even when the
+		// proxied data plane stays plaintext for local clients.
+		kvsTLS, err := tlsutil.KVSClientConfig()
+		if err != nil {
+			log.Fatalf("configure KVS TLS: %v", err)
+		}
+		store, err := drains.NewKVS(drains.KVSConfig{
+			Addr: *kvsAddr, Token: *kvsToken, Prefix: *kvsPrefix, TLS: kvsTLS,
+		})
+		if err != nil {
+			log.Fatalf("init KVS drain store: %v", err)
+		}
+		records, err := store.Load(ctx)
+		if err != nil {
+			log.Fatalf("load KVS drains: %v", err)
+		}
+		drainStoreImpl = store
+		engine.SetDrainRecords(records)
+		log.Printf("operator drains: kvs prefix=%s records=%d ttl=%s", *kvsPrefix, len(records), ttl)
+		go func() {
+			for {
+				if ctx.Err() != nil {
+					return
+				}
+				if err := store.Watch(ctx, engine.SetDrainRecords); err != nil && ctx.Err() == nil {
+					log.Printf("KVS drain watch failed: %v", err)
+					time.Sleep(2 * time.Second)
+				}
+			}
+		}()
+		// KVS watch events can be delayed while the cluster elects a leader.
+		// Poll the authoritative record set as a fallback so drains still
+		// apply without waiting for a stream reconnect.
+		go func() {
+			ticker := time.NewTicker(10 * time.Second)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					records, err := store.List(ctx)
+					if err != nil {
+						continue
+					}
+					engine.SetDrainRecords(records)
+				}
+			}
+		}()
+		go func() {
+			ticker := time.NewTicker(time.Minute)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case now := <-ticker.C:
+					records, err := store.List(ctx)
+					if err != nil {
+						log.Printf("KVS drain expiry scan failed: %v", err)
+						continue
+					}
+					for _, record := range drains.Expired(records, now.UTC()) {
+						if err := store.Delete(ctx, record.ID); err != nil && !errors.Is(err, drains.ErrNotFound) {
+							log.Printf("expire drain %s: %v", record.ID, err)
+							continue
+						}
+						log.Printf("expired operator drain id=%s scope=%s route=%d actor=%q", record.ID, record.Scope, record.ExternalPort, record.Actor)
+					}
+				}
+			}
+		}()
+	default:
+		log.Fatalf("unknown LB_DRAIN_STORE=%q (want memory or kvs)", *drainStore)
+	}
+
+	authCfg := auth.ConfigFromEnv()
+	if strings.TrimSpace(*authToken) != "" {
+		authCfg.ServiceToken = *authToken
+	} else if strings.TrimSpace(*internalToken) != "" {
+		authCfg.ServiceToken = *internalToken
+	}
+	authn, err := auth.New(ctx, authCfg)
+	if err != nil {
+		log.Fatalf("init auth: %v", err)
+	}
+	handlerOpts := registry.HandlerOptions{
+		Stats: engine, Drains: drainStoreImpl, DrainTTL: ttl, PublicUI: true,
+	}
+	if authn != nil {
+		handlerOpts.Auth = authn.Wrap
+	} else {
+		handlerOpts.AuthToken = *authToken
+	}
+	httpSrv := &http.Server{
+		Addr:              *registryHTTP,
+		Handler:           registry.HTTPServicesHandlerWithOptions(state, handlerOpts),
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
+	httpLis, err := net.Listen("tcp", *registryHTTP)
+	if err != nil {
+		log.Fatalf("listen registry http %s: %v", *registryHTTP, err)
+	}
+	if settings.Server != nil {
+		httpLis = tls.NewListener(httpLis, settings.Server)
+	}
+	go func() {
+		if serveErr := httpSrv.Serve(httpLis); serveErr != nil && serveErr != http.ErrServerClosed {
+			log.Printf("registry http exited: %v", serveErr)
+		}
+	}()
+
 	go func() {
 		if err := engine.Run(ctx); err != nil {
 			log.Printf("proxy engine exited: %v", err)
@@ -309,6 +425,13 @@ func splitHostPort(raw string) (string, int, error) {
 // superseded by STRATA_TLS_* when STRATA_TLS_MODE is set.
 func registryTLSConfig(caFile string, insecureSkipVerify bool) (*tls.Config, error) {
 	return tlsutil.LegacyClientConfig(caFile, insecureSkipVerify)
+}
+
+func defaultDrainStore() string {
+	if strings.TrimSpace(os.Getenv("LB_KVS_ADDR")) != "" {
+		return "kvs"
+	}
+	return "memory"
 }
 
 func envFirst(keys ...string) string {
