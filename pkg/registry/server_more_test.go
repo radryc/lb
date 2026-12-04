@@ -97,10 +97,16 @@ func TestHTTPServicesHandlerRoutes(t *testing.T) {
 		}
 		body := rec.Body.String()
 		for _, want := range []string{
-			"lb-badge--http",
-			"lb-badge--grpc",
-			`href="#"`,
-			"gRPC API",
+			"lbKpiRoutes",
+			"lbRouteBody",
+			"Live connections",
+			"Operations",
+			"lbUpstreamsBody",
+			"lbConnectionsBody",
+			"lbBreakersBody",
+			"data-lb-view=\"upstreams\"",
+			"renderUpstreams",
+			"lbSidebarState",
 		} {
 			if !strings.Contains(body, want) {
 				t.Errorf("dashboard is missing %q", want)
@@ -114,8 +120,8 @@ func TestHTTPServicesHandlerRoutes(t *testing.T) {
 		if rec.Code != http.StatusOK {
 			t.Fatalf("GET / = %d, want 200", rec.Code)
 		}
-		if !strings.Contains(rec.Body.String(), "No services registered yet") {
-			t.Errorf("empty dashboard missing empty state")
+		if !strings.Contains(rec.Body.String(), "lbRouteEmpty") {
+			t.Errorf("empty dashboard missing the route shell")
 		}
 	})
 
@@ -128,10 +134,8 @@ func TestHTTPServicesHandlerRoutes(t *testing.T) {
 	})
 }
 
-func TestRenderUIEscapesAccountAndSortsByPort(t *testing.T) {
+func TestRenderUIShellDoesNotLeakRegistryData(t *testing.T) {
 	state := NewState(30000, 32767)
-	// Two services in the same account exercise the port sort; the account name
-	// carries characters that must be HTML escaped.
 	if err := state.Seed("a<&>", "later", "tcp", "", 0, "10.0.0.1", 1); err != nil {
 		t.Fatalf("Seed later: %v", err)
 	}
@@ -146,18 +150,11 @@ func TestRenderUIEscapesAccountAndSortsByPort(t *testing.T) {
 		t.Fatalf("GET / = %d", rec.Code)
 	}
 	body := rec.Body.String()
-	if !strings.Contains(body, "a&lt;&amp;&gt;") {
-		t.Fatalf("account was not escaped: %s", body)
+	if !strings.Contains(body, "lbRouteBody") || !strings.Contains(body, "lbKpiRoutes") {
+		t.Fatal("operations shell is missing")
 	}
-	if strings.Contains(body, "a<&>") {
-		t.Fatal("raw account markup leaked into the page")
-	}
-	if !strings.Contains(body, ":30000") || !strings.Contains(body, ":30001") {
-		t.Fatalf("services were not rendered: %s", body)
-	}
-	// The card descriptions fall back to the service name when empty.
-	if !strings.Contains(body, "earlier") || !strings.Contains(body, "later") {
-		t.Fatal("service name description fallback missing")
+	if strings.Contains(body, "a<&>") || strings.Contains(body, "later") || strings.Contains(body, "earlier") {
+		t.Fatal("registry data leaked into the public shell")
 	}
 }
 
