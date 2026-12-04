@@ -227,17 +227,17 @@ func TestReconcileAddUpdateRemove(t *testing.T) {
 		t.Fatalf("known = %#v", got)
 	}
 
-	// A resync with the same endpoints does not re-register.
+	// A resync re-registers idempotently so a restarted registry is repopulated.
 	agent.reconcile(ctx, exposedEndpoints("ns", "svc", "10.0.0.1", 80))
-	if registered, _ := rpc.counts(); registered != 1 {
-		t.Fatalf("re-registered on unchanged resync: %d", registered)
+	if registered, _ := rpc.counts(); registered != 2 {
+		t.Fatalf("resync registrations = %d, want 2", registered)
 	}
 
 	// A new endpoint is registered, the old one deregistered.
 	updated := exposedEndpoints("ns", "svc", "10.0.0.2", 80)
 	agent.reconcile(ctx, updated)
 	registered, deregistered := rpc.counts()
-	if registered != 2 || deregistered != 1 {
+	if registered != 3 || deregistered != 1 {
 		t.Fatalf("registered=%d deregistered=%d", registered, deregistered)
 	}
 	got := agent.snapshotKnown("ns/svc")
