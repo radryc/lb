@@ -45,6 +45,7 @@ func TestServicesUIUsesStrataTheme(t *testing.T) {
 	for _, want := range []string{
 		`<option value="system">System</option>`,
 		`strata.theme`,
+		`strata-theme`,
 		`prefers-color-scheme: light`,
 		`s-topbar`,
 		`theme-picker`,

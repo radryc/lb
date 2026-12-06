@@ -337,9 +337,22 @@ const uiLocalCSS = `@font-face {
   font-weight: 400 600;
   font-display: swap;
 }
-html, body { min-height: 100%; }
+/* Base reset. The shared ui.css primitives assume the host app supplies a
+   preflight/reset (the React and Guardian UIs get it from Tailwind). This page
+   is standalone, so without it native <button> chrome leaks through the
+   sidebar nav and other controls. */
+*,
+*::before,
+*::after { box-sizing: border-box; }
+html, body { min-height: 100%; margin: 0; }
+button, input, select, textarea { font: inherit; }
+button {
+  cursor: pointer;
+  color: inherit;
+  background: none;
+  border: 0;
+}
 body {
-  margin: 0;
   background: var(--strata-bg);
   color: var(--strata-text);
   font-family: var(--strata-font-ui);
@@ -813,6 +826,7 @@ const uiTail = `</div>
 (function () {
   var THEME_KEY = "strata.theme";
   var LEGACY_THEME_KEY = "lb.theme";
+  var LANDING_THEME_KEY = "strata-theme";
   var THEMES = ["system", "midnight", "daylight", "graphite", "ocean", "forest"];
 
   function isTheme(value) {
@@ -832,13 +846,21 @@ const uiTail = `</div>
     try {
       var stored = localStorage.getItem(THEME_KEY);
       if (isTheme(stored)) return stored;
-      var legacy = localStorage.getItem(LEGACY_THEME_KEY);
-      if (isTheme(legacy) && legacy !== "system") return legacy;
+      var legacyKeys = [LEGACY_THEME_KEY, LANDING_THEME_KEY];
+      for (var i = 0; i < legacyKeys.length; i++) {
+        var legacy = localStorage.getItem(legacyKeys[i]);
+        if (isTheme(legacy) && legacy !== "system") {
+          try { localStorage.setItem(THEME_KEY, legacy); } catch (e) { /* ignore */ }
+          return legacy;
+        }
+      }
     } catch (e) { /* localStorage unavailable */ }
     return "system";
   }
 
-  function applyTheme(theme, persist) {
+  var select = document.getElementById("themeSelect");
+
+  function applyTheme(theme, persist, notify) {
     var next = isTheme(theme) ? theme : "system";
     var resolved = resolveTheme(next);
     document.documentElement.setAttribute("data-theme", resolved);
@@ -846,23 +868,49 @@ const uiTail = `</div>
     if (persist) {
       try { localStorage.setItem(THEME_KEY, next); } catch (e) { /* ignore */ }
     }
+    if (select && select.value !== next) select.value = next;
+    if (notify) {
+      try {
+        window.dispatchEvent(new CustomEvent("strata:themechange", {
+          detail: { preference: next, resolved: resolved }
+        }));
+      } catch (e) { /* CustomEvent unavailable */ }
+    }
   }
 
-  var select = document.getElementById("themeSelect");
+  function syncStoredTheme() {
+    applyTheme(readStoredTheme(), false, false);
+  }
+
   var saved = readStoredTheme();
-  applyTheme(saved, false);
+  applyTheme(saved, false, false);
   if (select) {
     select.value = saved;
     select.addEventListener("change", function () {
-      applyTheme(select.value, true);
+      applyTheme(select.value, true, true);
     });
   }
+
+  window.addEventListener("storage", function (event) {
+    if (!event.key || event.key === THEME_KEY || event.key === LEGACY_THEME_KEY || event.key === LANDING_THEME_KEY) {
+      syncStoredTheme();
+    }
+  });
+  window.addEventListener("strata:themechange", syncStoredTheme);
+
+  // Keep the real dashboard consistent when it is embedded by the demo shell.
+  window.addEventListener("message", function (event) {
+    if (event.origin !== window.location.origin) return;
+    var data = event.data;
+    if (!data || data.type !== "strata-demo-theme" || !isTheme(data.theme)) return;
+    applyTheme(data.theme, true, false);
+  });
 
   try {
     var media = window.matchMedia("(prefers-color-scheme: light)");
     if (media.addEventListener) {
       media.addEventListener("change", function () {
-        if (readStoredTheme() === "system") applyTheme("system", false);
+        if (readStoredTheme() === "system") applyTheme("system", false, false);
       });
     }
   } catch (e) { /* matchMedia unavailable */ }
