@@ -1,6 +1,7 @@
 package tlsutil
 
 import (
+	"crypto/tls"
 	"testing"
 	"time"
 
@@ -34,6 +35,7 @@ func clearStrataEnv(t *testing.T) {
 		"STRATA_TLS_REQUIRE_CLIENT_CERT",
 		"STRATA_TLS_ALLOWED_SPIFFE_IDS",
 		"STRATA_TLS_EXPECTED_SPIFFE_IDS",
+		"STRATA_TLS_PQC",
 	} {
 		t.Setenv(key, "")
 	}
@@ -199,5 +201,33 @@ func TestKVSClientConfigRejectsInvalidMode(t *testing.T) {
 
 	if _, err := KVSClientConfig(); err == nil {
 		t.Fatal("expected an error for an invalid LB_KVS_TLS_MODE")
+	}
+}
+
+func TestResolveAppliesRequiredPQ(t *testing.T) {
+	clearStrataEnv(t)
+	bundle := generateBundle(t)
+	identity := bundle.Services["svc"]
+	t.Setenv("STRATA_TLS_MODE", "required")
+	t.Setenv("STRATA_TLS_CERT_FILE", identity.CertFile)
+	t.Setenv("STRATA_TLS_KEY_FILE", identity.KeyFile)
+	t.Setenv("STRATA_TLS_CA_FILE", bundle.CAFile)
+	t.Setenv("STRATA_TLS_REQUIRE_CLIENT_CERT", "false")
+	t.Setenv("STRATA_TLS_PQC", "required")
+
+	settings, err := Resolve(Legacy{})
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+	if settings.Server == nil || settings.Client == nil {
+		t.Fatal("expected TLS server and client")
+	}
+	for name, cfg := range map[string]*tls.Config{"server": settings.Server, "client": settings.Client} {
+		if cfg.MinVersion != tls.VersionTLS13 {
+			t.Fatalf("%s MinVersion = %x, want TLS 1.3", name, cfg.MinVersion)
+		}
+		if len(cfg.CurvePreferences) == 0 || cfg.CurvePreferences[0] != tls.X25519MLKEM768 {
+			t.Fatalf("%s CurvePreferences = %v", name, cfg.CurvePreferences)
+		}
 	}
 }

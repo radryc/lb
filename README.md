@@ -24,6 +24,7 @@ flowchart LR
 | Proxy | `cmd/proxy` | Polls the registry snapshot, opens listeners per external port, round-robins across healthy backends, passive circuit breaking, draining, optional PROXY protocol v1 |
 | Kubernetes agent | `cmd/k8s-agent` | Watches Endpoints objects and registers/deregisters their addresses from annotations |
 | Edge | `cmd/edge` | All-in-one registry plus proxy used as the container entrypoint |
+| Operator CLI | `cmd/lbctl` | Talks to the registry HTTP API to inspect routes, show backend state, and drain/restore routes or backends |
 
 ### Data flow
 
@@ -121,6 +122,70 @@ OTLP export is enabled with `LB_OTEL_ENDPOINT` or
 `OTEL_EXPORTER_OTLP_ENDPOINT`; `LB_OTEL_SERVICE_NAME`/`OTEL_SERVICE_NAME` and
 `LB_OTEL_METRIC_INTERVAL` tune it. The container image builds with `otelc`
 instrumentation.
+
+## Operator dashboard and `lbctl`
+
+The registry serves an operator dashboard at `/` with live route, backend, connection, health, and p95-dial data. The shell is static; data comes from `GET /api/overview` and `GET /api/drains`. The table supports service/port/backend search, account and health filters, expandable backend detail, and per-route or per-backend drain/restore with reason and TTL. HTTP listeners link to the proxied service in a new tab; gRPC/TCP listeners provide a copy button because they are not browser-addressable. The operator-drains panel shows durable vs memory storage, actor, reason, and expiry, and can clear a record to restore the target.
+
+New API endpoints:
+
+```text
+GET  /api/overview
+GET  /api/routes
+GET  /api/routes/{externalPort}
+POST /api/routes/{externalPort}/drain
+POST /api/routes/{externalPort}/restore
+POST /api/routes/{externalPort}/backends/{ip}/{port}/drain
+POST /api/routes/{externalPort}/backends/{ip}/{port}/restore
+GET    /api/drains
+DELETE /api/drains/{id}
+```
+
+A drained backend stays registered and is not selected for new connections until restored. If the route is removed from the registry, the backend is still removed once its active connections close.
+
+Drain intent is durable when `LB_DRAIN_STORE=kvs`: records are stored in MonoFS/KVS under `LB_DRAIN_PREFIX` and survive Edge restarts or rescheduling. `LB_DRAIN_TTL` sets the default expiry (24h); pass `"ttl":"0"` for an explicit indefinite drain. The Edge process reconciles expired records and restores them automatically. With `LB_DRAIN_STORE=memory` (the default only when `LB_KVS_ADDR` is unset) drains stay process-local.
+
+Build and use the CLI:
+
+```bash
+go build -o lbctl ./cmd/lbctl
+
+export LB_REGISTRY_URL=http://127.0.0.1:18081
+export LB_REGISTRY_TOKEN=...   # when the registry requires auth
+
+./lbctl status
+./lbctl routes list
+./lbctl routes show 443
+./lbctl routes drain 443
+./lbctl --reason "maintenance window" --ttl 2h routes drain 443
+./lbctl routes restore 443
+./lbctl --ttl 0 backends drain 443 10.42.0.11:8443
+./lbctl backends restore 443 10.42.0.11:8443
+./lbctl drains list
+./lbctl drains clear <drain-id>
+```
+
+Use `--json` for machine-readable output and `--ca-file` / `--insecure` for TLS registries (insecure is development-only).
+
+### SSO and service tokens
+
+Set `LB_OIDC_ISSUER`, `LB_OIDC_CLIENT_ID`, and `LB_OIDC_CLIENT_SECRET` to enable browser SSO on the dashboard and device-flow login for `lbctl`:
+
+```bash
+lbctl login \
+  --oidc-issuer http://127.0.0.1:29020/application/o/monofs/ \
+  --oidc-client-id monofs \
+  --oidc-client-secret monofs-oidc-secret
+lbctl routes list   # reads ~/.config/lb-edge/token
+```
+
+`lbctl login` runs the OAuth device flow and caches the resulting ID token. The issuer must be reachable from where `lbctl` runs; in the local kind stack that is the Authentik port-forward on `127.0.0.1:29020`.
+
+The browser redirects to the issuer's authorization endpoint, which may need a different host from the in-cluster discovery URL. Set `LB_OIDC_AUTH_URL`, `LB_OIDC_TOKEN_URL`, and `LB_OIDC_END_SESSION_URL` to override individual endpoints; missing endpoints are filled from discovery.
+
+`LB_CONTROL_GROUPS` lists the OIDC groups allowed to drain/restore (default `platform-admins,sre`). Read-only API access is available to any authenticated user. `LB_REGISTRY_TOKEN` remains a machine fallback for CI and automation; it is accepted as a bearer token and is not subject to group checks.
+
+The dashboard shell (`/`, `/ui`, `/fonts/*`, `/healthz`, `/metrics`) is public so it can render a sign-in screen. `/services`, `/api/*`, and all control endpoints require either a session cookie or a bearer token.
 
 ## Build and test
 

@@ -13,6 +13,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/radryc/monofs/pkg/pqtls"
 	"github.com/radryc/tlsx"
 )
 
@@ -65,9 +66,17 @@ func Resolve(legacy Legacy) (Settings, error) {
 		if err != nil {
 			return Settings{}, fmt.Errorf("strata tls server: %w", err)
 		}
+		settings.Server, err = pqtls.Apply(settings.Server)
+		if err != nil {
+			return Settings{}, fmt.Errorf("strata pq tls server: %w", err)
+		}
 		settings.Client, err = tlsx.NewClientTLSConfig(cfg.ClientConfig())
 		if err != nil {
 			return Settings{}, fmt.Errorf("strata tls client: %w", err)
+		}
+		settings.Client, err = pqtls.Apply(settings.Client)
+		if err != nil {
+			return Settings{}, fmt.Errorf("strata pq tls client: %w", err)
 		}
 		if legacy.InsecureSkipVerify {
 			settings.Warnings = append(settings.Warnings,
@@ -95,9 +104,17 @@ func Resolve(legacy Legacy) (Settings, error) {
 	if err != nil {
 		return Settings{}, fmt.Errorf("legacy tls server: %w", err)
 	}
+	server, err = pqtls.Apply(server)
+	if err != nil {
+		return Settings{}, fmt.Errorf("legacy pq tls server: %w", err)
+	}
 	client, err := LegacyClientConfig(legacy.ClientCAFile, legacy.InsecureSkipVerify)
 	if err != nil {
 		return Settings{}, err
+	}
+	client, err = pqtls.Apply(client)
+	if err != nil {
+		return Settings{}, fmt.Errorf("legacy pq tls client: %w", err)
 	}
 	return Settings{
 		Mode:   tlsx.ModeOff,
@@ -144,7 +161,11 @@ func KVSClientConfig() (*tls.Config, error) {
 	if fileExists(certFile) && fileExists(keyFile) {
 		cfg.CertFile, cfg.KeyFile = certFile, keyFile
 	}
-	return tlsx.NewClientTLSConfig(cfg)
+	tlsCfg, err := tlsx.NewClientTLSConfig(cfg)
+	if err != nil {
+		return nil, err
+	}
+	return pqtls.Apply(tlsCfg)
 }
 
 func firstNonEmpty(values ...string) string {
