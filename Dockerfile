@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1.7
-FROM golang:1.26.11 AS builder
+FROM golang:1.26.12 AS builder
 ARG TARGETARCH=amd64
 WORKDIR /src
 COPY . .
