@@ -406,7 +406,7 @@ a { color: inherit; }
   outline: none;
   background: transparent;
   color: var(--strata-text-secondary);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   cursor: pointer;
 }
@@ -416,7 +416,7 @@ a { color: inherit; }
 .lb-group__title {
   margin: 0 0 10px;
   color: var(--strata-text-tertiary);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 800;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -501,9 +501,9 @@ a { color: inherit; }
   border-radius: var(--strata-radius-md);
   background: var(--strata-panel);
 }
-.lb-kpi__label { display: block; color: var(--strata-text-tertiary); font-family: var(--strata-font-mono); font-size: 8px; letter-spacing: .12em; text-transform: uppercase; }
+.lb-kpi__label { display: block; color: var(--strata-text-tertiary); font-family: var(--strata-font-mono); font-size: 12px; letter-spacing: .12em; text-transform: uppercase; }
 .lb-kpi__value { display: block; margin-top: 5px; color: var(--strata-text); font-family: var(--strata-font-display); font-size: 23px; line-height: 1; letter-spacing: -.03em; }
-.lb-kpi__sub { display: block; margin-top: 3px; color: var(--strata-text-tertiary); font-size: 10px; }
+.lb-kpi__sub { display: block; margin-top: 3px; color: var(--strata-text-tertiary); font-size: 12px; }
 .lb-tokenbar {
   display: flex;
   flex-wrap: wrap;
@@ -515,7 +515,7 @@ a { color: inherit; }
   border-radius: var(--strata-radius-sm);
   background: color-mix(in oklab, var(--strata-warning) 8%, transparent);
   color: var(--strata-text-secondary);
-  font-size: 11px;
+  font-size: 12px;
 }
 .lb-tokenbar input {
   min-height: 28px;
@@ -525,7 +525,7 @@ a { color: inherit; }
   background: var(--strata-input);
   color: var(--strata-text);
   font: inherit;
-  font-size: 11px;
+  font-size: 12px;
   outline: none;
 }
 .lb-tokenbar input:focus { border-color: var(--strata-accent); }
@@ -536,7 +536,7 @@ a { color: inherit; }
   border-radius: var(--strata-radius-sm);
   background: color-mix(in oklab, var(--strata-critical) 8%, transparent);
   color: var(--strata-critical);
-  font-size: 11px;
+  font-size: 12px;
 }
 .lb-route-card { overflow: hidden; margin-bottom: 12px; }
 .lb-route-card__head {
@@ -550,22 +550,22 @@ a { color: inherit; }
 }
 .lb-route-card__head h3 { margin: 0; color: var(--strata-text); font-size: 13px; }
 .lb-route-table-wrap { overflow-x: auto; }
-.lb-route-table { width: 100%; border-collapse: collapse; font-size: 11px; }
+.lb-route-table { width: 100%; border-collapse: collapse; font-size: 12px; }
 .lb-route-table th, .lb-route-table td { padding: 8px 10px; border-bottom: 1px solid var(--strata-border); text-align: left; white-space: nowrap; }
-.lb-route-table th { color: var(--strata-text-tertiary); font-family: var(--strata-font-mono); font-size: 8px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; }
+.lb-route-table th { color: var(--strata-text-tertiary); font-family: var(--strata-font-mono); font-size: 12px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; }
 .lb-route-table td { color: var(--strata-text-secondary); }
 .lb-route-table tbody tr:hover td { background: var(--strata-hover); }
 .lb-route-table tbody tr:last-child td { border-bottom: 0; }
-.lb-route-table code { color: var(--strata-accent); font-family: var(--strata-font-mono); font-size: 10px; }
+.lb-route-table code { color: var(--strata-accent); font-family: var(--strata-font-mono); font-size: 12px; }
 .lb-route-service { display: grid; gap: 2px; }
-.lb-route-service strong { color: var(--strata-text); font-size: 11px; }
-.lb-route-service small { color: var(--strata-text-tertiary); font-family: var(--strata-font-mono); font-size: 8px; }
-.lb-route-backends { display: grid; gap: 2px; font-family: var(--strata-font-mono); font-size: 9px; }
-.lb-backend-state { color: var(--strata-text-tertiary); font-size: 8px; }
+.lb-route-service strong { color: var(--strata-text); font-size: 12px; }
+.lb-route-service small { color: var(--strata-text-tertiary); font-family: var(--strata-font-mono); font-size: 12px; }
+.lb-route-backends { display: grid; gap: 2px; font-family: var(--strata-font-mono); font-size: 12px; }
+.lb-backend-state { color: var(--strata-text-tertiary); font-size: 12px; }
 .lb-backend-state.is-active { color: var(--strata-healthy); }
 .lb-backend-state.is-draining { color: var(--strata-warning); }
 .lb-backend-state.is-unhealthy { color: var(--strata-critical); }
-.lb-health { display: inline-flex; align-items: center; gap: 5px; padding: 2px 7px; border: 1px solid var(--strata-border); border-radius: 999px; font-family: var(--strata-font-mono); font-size: 8px; text-transform: uppercase; }
+.lb-health { display: inline-flex; align-items: center; gap: 5px; padding: 2px 7px; border: 1px solid var(--strata-border); border-radius: 999px; font-family: var(--strata-font-mono); font-size: 12px; text-transform: uppercase; }
 .lb-health::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
 .lb-health.is-healthy { color: var(--strata-healthy); border-color: color-mix(in oklab, var(--strata-healthy) 30%, transparent); background: color-mix(in oklab, var(--strata-healthy) 8%, transparent); }
 .lb-health.is-degraded, .lb-health.is-draining { color: var(--strata-warning); border-color: color-mix(in oklab, var(--strata-warning) 30%, transparent); background: color-mix(in oklab, var(--strata-warning) 8%, transparent); }
@@ -580,7 +580,7 @@ a { color: inherit; }
   background: transparent;
   color: var(--strata-text-secondary);
   font: inherit;
-  font-size: 9.5px;
+  font-size: 12px;
   cursor: pointer;
 }
 .lb-route-actions button:hover:not(:disabled) { border-color: var(--strata-border-strong); background: var(--strata-hover); color: var(--strata-text); }
@@ -589,7 +589,7 @@ a { color: inherit; }
 .lb-spark-card { display: flex; align-items: center; gap: 14px; padding: 10px 14px; border: 1px solid var(--strata-border); border-radius: var(--strata-radius-md); background: var(--strata-panel); }
 .lb-spark-copy { min-width: 150px; }
 .lb-spark-copy strong { display: block; color: var(--strata-text); font-size: 12px; }
-.lb-spark-copy span { display: block; margin-top: 2px; color: var(--strata-text-tertiary); font-size: 10px; }
+.lb-spark-copy span { display: block; margin-top: 2px; color: var(--strata-text-tertiary); font-size: 12px; }
 .lb-spark { flex: 1; min-width: 160px; height: 48px; }
 
 
@@ -600,7 +600,7 @@ a { color: inherit; }
   border-radius: var(--strata-radius-sm);
   background: color-mix(in oklab, var(--strata-warning) 7%, transparent);
   color: var(--strata-text-secondary);
-  font-size: 11px;
+  font-size: 12px;
 }
 .lb-notice.is-critical {
   border-color: color-mix(in oklab, var(--strata-critical) 30%, transparent);
@@ -622,20 +622,20 @@ a { color: inherit; }
   background: var(--strata-input);
   color: var(--strata-text);
   font: inherit;
-  font-size: 10.5px;
+  font-size: 12px;
   outline: none;
 }
 .lb-filter-input { flex: 1 1 220px; max-width: 360px; }
 .lb-filter-input:focus, .lb-select:focus { border-color: var(--strata-accent); }
 .lb-filter-input::placeholder { color: var(--strata-text-tertiary); }
-.lb-filter-count { margin-left: auto; color: var(--strata-text-tertiary); font-family: var(--strata-font-mono); font-size: 9px; }
+.lb-filter-count { margin-left: auto; color: var(--strata-text-tertiary); font-family: var(--strata-font-mono); font-size: 12px; }
 .lb-route-detail td { background: color-mix(in oklab, var(--strata-elevated) 60%, transparent); padding: 10px 14px 14px; white-space: normal; }
 .lb-route-detail__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 7px; }
-.lb-route-detail__head strong { color: var(--strata-text); font-size: 11px; }
-.lb-route-detail__head span { color: var(--strata-text-tertiary); font-family: var(--strata-font-mono); font-size: 8px; }
-.lb-backend-table { width: 100%; border-collapse: collapse; font-size: 10px; }
+.lb-route-detail__head strong { color: var(--strata-text); font-size: 12px; }
+.lb-route-detail__head span { color: var(--strata-text-tertiary); font-family: var(--strata-font-mono); font-size: 12px; }
+.lb-backend-table { width: 100%; border-collapse: collapse; font-size: 12px; }
 .lb-backend-table th, .lb-backend-table td { padding: 5px 7px; border-bottom: 1px solid var(--strata-border); text-align: left; }
-.lb-backend-table th { color: var(--strata-text-tertiary); font-family: var(--strata-font-mono); font-size: 7.5px; letter-spacing: .08em; text-transform: uppercase; }
+.lb-backend-table th { color: var(--strata-text-tertiary); font-family: var(--strata-font-mono); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; }
 .lb-backend-table td { color: var(--strata-text-secondary); }
 .lb-backend-table tr:last-child td { border-bottom: 0; }
 .lb-backend-actions button {
@@ -646,7 +646,7 @@ a { color: inherit; }
   background: transparent;
   color: var(--strata-text-secondary);
   font: inherit;
-  font-size: 9px;
+  font-size: 12px;
   cursor: pointer;
 }
 .lb-backend-actions button:hover:not(:disabled) { border-color: var(--strata-border-strong); background: var(--strata-hover); color: var(--strata-text); }
@@ -661,7 +661,7 @@ a { color: inherit; }
   white-space: nowrap;
   color: var(--strata-text-secondary);
   font-family: var(--strata-font-mono);
-  font-size: 10px;
+  font-size: 12px;
 }
 .lb-flash {
   margin-top: 12px;
@@ -670,7 +670,7 @@ a { color: inherit; }
   border-radius: var(--strata-radius-md);
   background: color-mix(in oklab, var(--strata-success, #37b26c) 8%, var(--strata-panel));
   color: var(--strata-text-secondary);
-  font-size: 11px;
+  font-size: 12px;
 }
 .lb-flash.is-critical {
   border-color: color-mix(in oklab, var(--strata-warning) 40%, var(--strata-border));
@@ -682,8 +682,8 @@ a { color: inherit; }
   border-color: color-mix(in oklab, var(--strata-warning) 35%, var(--strata-border));
 }
 .lb-drains-card { margin-top: 14px; }
-.lb-drain-target strong { display: block; color: var(--strata-text); font-family: var(--strata-font-mono); font-size: 10px; }
-.lb-drain-target small { display: block; margin-top: 2px; color: var(--strata-text-tertiary); font-size: 9px; }
+.lb-drain-target strong { display: block; color: var(--strata-text); font-family: var(--strata-font-mono); font-size: 12px; }
+.lb-drain-target small { display: block; margin-top: 2px; color: var(--strata-text-tertiary); font-size: 12px; }
 .lb-drain-reason { max-width: 260px; white-space: normal; }
 .lb-drain-actions button {
   min-height: 22px;
@@ -693,7 +693,7 @@ a { color: inherit; }
   background: transparent;
   color: var(--strata-text-secondary);
   font: inherit;
-  font-size: 9px;
+  font-size: 12px;
   cursor: pointer;
 }
 .lb-drain-actions button:hover { border-color: var(--strata-warning); color: var(--strata-warning); }
@@ -719,7 +719,7 @@ a { color: inherit; }
 }
 .lb-modal__panel h3 { margin: 0; color: var(--strata-text); font-family: var(--strata-font-display); font-size: 18px; }
 .lb-modal__target { margin: 8px 0 0; color: var(--strata-text-secondary); font-size: 12px; }
-.lb-field { display: block; margin-top: 15px; color: var(--strata-text-tertiary); font-family: var(--strata-font-mono); font-size: 9px; letter-spacing: .08em; text-transform: uppercase; }
+.lb-field { display: block; margin-top: 15px; color: var(--strata-text-tertiary); font-family: var(--strata-font-mono); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; }
 .lb-field input {
   display: block;
   width: 100%;
@@ -735,7 +735,7 @@ a { color: inherit; }
   text-transform: none;
 }
 .lb-field input:focus { outline: none; border-color: var(--strata-accent); }
-.lb-modal__hint { margin: 10px 0 0; color: var(--strata-text-tertiary); font-size: 10px; }
+.lb-modal__hint { margin: 10px 0 0; color: var(--strata-text-tertiary); font-size: 12px; }
 .lb-modal__hint code { color: var(--strata-accent); }
 .lb-modal__actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 
@@ -750,7 +750,7 @@ a { color: inherit; }
   background: transparent;
   color: var(--strata-text-tertiary);
   font: inherit;
-  font-size: 8px;
+  font-size: 12px;
   letter-spacing: .04em;
   cursor: pointer;
 }
@@ -770,7 +770,25 @@ a { color: inherit; }
 }
 `
 
-const uiBodyStart = `</style>
+const uiBodyStart = `
+  .lb-info-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
+  .lb-info-card { padding: 16px; }
+  .lb-info-card h4 { margin: 0 0 6px; color: var(--strata-text); font-size: 13px; font-weight: 650; }
+  .lb-info-card p { margin: 0; color: var(--strata-text-secondary); font-size: 12px; line-height: 1.55; }
+  .lb-route-actions button[data-route-action="drain"],
+  .lb-backend-actions button[data-backend-action="drain"] {
+    color: var(--strata-warning);
+    border-color: color-mix(in oklab, var(--strata-warning) 38%, var(--strata-border));
+  }
+  .lb-route-actions button[data-route-action="restore"],
+  .lb-backend-actions button[data-backend-action="restore"] {
+    color: var(--strata-accent-text);
+    border-color: color-mix(in oklab, var(--strata-accent) 38%, var(--strata-border));
+  }
+  @media (max-width: 900px) {
+    .lb-info-grid { grid-template-columns: 1fr; }
+  }
+</style>
 </head>
 <body>
 <a class="s-skip-link" href="#main-content">Skip to content</a>
@@ -785,9 +803,6 @@ const uiBodyStart = `</style>
     <button class="s-nav-item" type="button" data-lb-view="connections">Connections</button>
     <button class="s-nav-item" type="button" data-lb-view="failover">Failover</button>
   </nav>
-  <div class="s-sidebar__footer">
-    <span class="s-badge" id="lbSidebarState">connecting…</span>
-  </div>
 </aside>
 <main class="s-main" id="main-content">
 <header class="s-topbar">
@@ -1625,7 +1640,6 @@ func renderUI(w http.ResponseWriter, groups []uiGroup) error {
     <p class="s-subtitle">L4 routes registered with LB Edge. Data and control require SSO or a registry bearer token when configured.</p>
   </div>
   <div class="s-actions">
-    <button class="s-btn s-btn-secondary" type="button" onclick="location.reload()">Reload page</button>
   </div>
 </div>
 
@@ -1682,6 +1696,20 @@ func renderUI(w http.ResponseWriter, groups []uiGroup) error {
           <tbody id="lbRouteBody"></tbody>
         </table>
       </div>
+    </div>
+    <div class="lb-info-grid">
+      <article class="s-card lb-info-card">
+        <h4>Drain &amp; restore</h4>
+        <p>Draining stops new connections to a route or backend for the chosen TTL while existing connections close gracefully. Restoring returns it to rotation immediately.</p>
+      </article>
+      <article class="s-card lb-info-card">
+        <h4>Health &amp; failover</h4>
+        <p>Three consecutive dial failures trip the passive breaker. Health checks sync from Kubernetes Endpoints every 2 seconds; use Upstreams and Failover for per-backend detail.</p>
+      </article>
+      <article class="s-card lb-info-card">
+        <h4>Control-plane flow</h4>
+        <p>Guardian publishes route intents, LB-Edge registers listeners on demand, Doctor scrapes Prometheus metrics, and every drain is an auditable operator action.</p>
+      </article>
     </div>
   </div>
 
