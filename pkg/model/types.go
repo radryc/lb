@@ -62,6 +62,7 @@ type RouteStatsResponse struct {
 	Health            string         `json:"health"`
 	OperatorDrained   bool           `json:"operator_drained"`
 	TLS               bool           `json:"tls,omitempty"`
+	VPNHostnames      []string       `json:"vpn_hostnames,omitempty"`
 	Backends          []BackendStats `json:"backends"`
 }
 
@@ -72,6 +73,8 @@ type OverviewResponse struct {
 	HealthyBackends   int                  `json:"healthy_backends"`
 	TotalBackends     int                  `json:"total_backends"`
 	P95DialMs         float64              `json:"p95_dial_ms"`
+	VPNEnabled        bool                 `json:"vpn_enabled,omitempty"`
+	VPNDNSSuffix      string               `json:"vpn_dns_suffix,omitempty"`
 }
 
 // DrainScope identifies whether an operator drain applies to a whole route or

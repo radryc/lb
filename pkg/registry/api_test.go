@@ -139,6 +139,77 @@ func TestRouteAndControlEndpoints(t *testing.T) {
 	}
 }
 
+func TestOverviewIncludesVPNHostnamesWhenEnabled(t *testing.T) {
+	fake := &fakeStats{stats: statsForRoute()}
+	handler := HTTPServicesHandlerWithOptions(seededState(t), HandlerOptions{
+		Stats:        fake,
+		VPNDNSSuffix: ".LB.strata.local.",
+	})
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/overview", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/overview = %d %s", rec.Code, rec.Body.String())
+	}
+	var overview model.OverviewResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &overview); err != nil {
+		t.Fatalf("decode overview: %v", err)
+	}
+	if !overview.VPNEnabled || overview.VPNDNSSuffix != "lb.strata.local" {
+		t.Fatalf("vpn fields = enabled:%v suffix:%q", overview.VPNEnabled, overview.VPNDNSSuffix)
+	}
+	if len(overview.Routes) != 1 {
+		t.Fatalf("routes = %+v", overview.Routes)
+	}
+	got := overview.Routes[0].VPNHostnames
+	want := []string{"19443.lb.strata.local", "checkout-api.lb.strata.local"}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+		t.Fatalf("vpn_hostnames = %v, want %v", got, want)
+	}
+
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/routes/19443", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/routes/19443 = %d %s", rec.Code, rec.Body.String())
+	}
+	var route model.RouteStatsResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &route); err != nil {
+		t.Fatalf("decode route: %v", err)
+	}
+	if len(route.VPNHostnames) != 2 || route.VPNHostnames[0] != want[0] {
+		t.Fatalf("route vpn_hostnames = %v", route.VPNHostnames)
+	}
+}
+
+func TestOverviewOmitsVPNHostnamesWhenDisabled(t *testing.T) {
+	fake := &fakeStats{stats: statsForRoute()}
+	handler := HTTPServicesHandlerWithOptions(seededState(t), HandlerOptions{Stats: fake})
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/overview", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/overview = %d", rec.Code)
+	}
+	var overview model.OverviewResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &overview); err != nil {
+		t.Fatalf("decode overview: %v", err)
+	}
+	if overview.VPNEnabled || overview.VPNDNSSuffix != "" {
+		t.Fatalf("vpn fields = enabled:%v suffix:%q", overview.VPNEnabled, overview.VPNDNSSuffix)
+	}
+	if len(overview.Routes) != 1 || len(overview.Routes[0].VPNHostnames) != 0 {
+		t.Fatalf("route vpn_hostnames = %+v", overview.Routes)
+	}
+}
+
+func TestVPNHostnamesSkipInvalidServiceLabels(t *testing.T) {
+	got := vpnHostnamesForRoute(8080, "Bad_Name", "lb.strata.local")
+	if len(got) != 1 || got[0] != "8080.lb.strata.local" {
+		t.Fatalf("vpn hostnames = %v", got)
+	}
+	if got := vpnHostnamesForRoute(8080, "", ""); got != nil {
+		t.Fatalf("empty suffix hostnames = %v", got)
+	}
+}
+
 func TestRegistryOnlyOverviewIsUnknown(t *testing.T) {
 	handler := HTTPServicesHandler(seededState(t))
 	rec := httptest.NewRecorder()

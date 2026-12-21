@@ -86,7 +86,9 @@ Edge default ports differ from standalone registry/proxy:
 
 ## Environment / flags
 
-Most edge flags also accept env vars: `LB_BIND_ADDRESS`, `LB_SERVICE_BASE`, `LB_ACCOUNT`, `LB_BOOTSTRAP`, `LB_METRICS_ADDR`, `LB_REGISTRY_HTTP_ADDR`, `LB_REGISTRY_GRPC_ADDR`, `LB_SYNC_EVERY`, `LB_DIAL_TIMEOUT`, `LB_PROXY_PROTOCOL`.
+Most edge flags also accept env vars: `LB_BIND_ADDRESS`, `LB_SERVICE_BASE`, `LB_ACCOUNT`, `LB_BOOTSTRAP`, `LB_METRICS_ADDR`, `LB_REGISTRY_HTTP_ADDR`, `LB_REGISTRY_GRPC_ADDR`, `LB_SYNC_EVERY`, `LB_DIAL_TIMEOUT`, `LB_PROXY_PROTOCOL`, `LB_VPN_DNS_SUFFIX`.
+
+`LB_VPN_DNS_SUFFIX` (flag `-vpn-dns-suffix`) is set by the Strata chart when Fencepost VPN is enabled (`lb.strata.local`). When non-empty, `/api/overview` sets `vpn_enabled`, `vpn_dns_suffix`, and per-route `vpn_hostnames` (`<port>.<suffix>` and `<service>.<suffix>`), and the dashboard shows a VPN DNS column plus copy buttons. Empty keeps the VPN column hidden.
 
 ## Gotchas
 

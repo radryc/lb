@@ -30,10 +30,11 @@ type StatsProvider interface {
 }
 
 type Server struct {
-	state  *State
-	stats  StatsProvider
-	drains drains.Store
-	ttl    time.Duration
+	state        *State
+	stats        StatsProvider
+	drains       drains.Store
+	ttl          time.Duration
+	vpnDNSSuffix string
 }
 
 type HandlerOptions struct {
@@ -51,6 +52,10 @@ type HandlerOptions struct {
 	// Data and control endpoints still require the bearer token. This lets the
 	// browser prompt for a token without embedding it in the HTML.
 	PublicUI bool
+	// VPNDNSSuffix enables VPN DNS names for each route when set (for example
+	// "lb.strata.local" yields "<port>.lb.strata.local" and
+	// "<service>.lb.strata.local"). Empty disables the VPN DNS surface.
+	VPNDNSSuffix string
 }
 
 type actorKey struct{}
@@ -92,7 +97,7 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 		writeMethodNotAllowed(w)
 		return
 	}
-	writeJSON(w, http.StatusOK, buildOverview(s.state, s.stats))
+	writeJSON(w, http.StatusOK, buildOverview(s.state, s.stats, s.vpnDNSSuffix))
 }
 
 func (s *Server) routes(w http.ResponseWriter, r *http.Request) {
@@ -100,7 +105,7 @@ func (s *Server) routes(w http.ResponseWriter, r *http.Request) {
 		writeMethodNotAllowed(w)
 		return
 	}
-	overview := buildOverview(s.state, s.stats)
+	overview := buildOverview(s.state, s.stats, s.vpnDNSSuffix)
 	writeJSON(w, http.StatusOK, map[string]any{"routes": overview.Routes})
 }
 
@@ -114,7 +119,7 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	overview := buildOverview(s.state, s.stats)
+	overview := buildOverview(s.state, s.stats, s.vpnDNSSuffix)
 	for _, route := range overview.Routes {
 		if route.ExternalPort == port {
 			writeJSON(w, http.StatusOK, route)
@@ -143,7 +148,7 @@ func (s *Server) controlRoute(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusNotFound, "unknown action")
 		return
 	}
-	route, ok := browserRoute(s.state, s.stats, port)
+	route, ok := browserRoute(s.state, s.stats, port, s.vpnDNSSuffix)
 	if !ok {
 		writeJSONError(w, http.StatusNotFound, "route not found")
 		return
@@ -204,7 +209,7 @@ func (s *Server) controlBackend(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusNotFound, "unknown action")
 		return
 	}
-	route, ok := browserRoute(s.state, s.stats, port)
+	route, ok := browserRoute(s.state, s.stats, port, s.vpnDNSSuffix)
 	if !ok {
 		writeJSONError(w, http.StatusNotFound, "route not found")
 		return
@@ -317,8 +322,8 @@ func (s *Server) deleteDrain(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "deleted": id})
 }
 
-func browserRoute(state *State, stats StatsProvider, port int32) (model.RouteStatsResponse, bool) {
-	overview := buildOverview(state, stats)
+func browserRoute(state *State, stats StatsProvider, port int32, vpnDNSSuffix string) (model.RouteStatsResponse, bool) {
+	overview := buildOverview(state, stats, vpnDNSSuffix)
 	for _, route := range overview.Routes {
 		if route.ExternalPort == port {
 			return route, true
@@ -442,9 +447,53 @@ func writeControlError(w http.ResponseWriter, port int32, backend, action string
 	writeJSONError(w, status, err.Error())
 }
 
-func buildOverview(state *State, stats StatsProvider) model.OverviewResponse {
+func normalizeVPNDNSSuffix(suffix string) string {
+	suffix = strings.ToLower(strings.TrimSpace(suffix))
+	suffix = strings.Trim(suffix, ".")
+	return suffix
+}
+
+func validDNSLabel(label string) bool {
+	if label == "" || len(label) > 63 {
+		return false
+	}
+	if label[0] == '-' || label[len(label)-1] == '-' {
+		return false
+	}
+	for _, r := range label {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '-' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func vpnHostnamesForRoute(port int32, serviceName, suffix string) []string {
+	suffix = normalizeVPNDNSSuffix(suffix)
+	if suffix == "" || port <= 0 || port > 65535 {
+		return nil
+	}
+	portHost := fmt.Sprintf("%d.%s", port, suffix)
+	out := []string{portHost}
+	name := strings.ToLower(strings.TrimSpace(serviceName))
+	if validDNSLabel(name) {
+		serviceHost := name + "." + suffix
+		if serviceHost != portHost {
+			out = append(out, serviceHost)
+		}
+	}
+	return out
+}
+
+func buildOverview(state *State, stats StatsProvider, vpnDNSSuffix string) model.OverviewResponse {
 	snap := state.Snapshot()
-	out := model.OverviewResponse{GeneratedAt: time.Now().UTC()}
+	suffix := normalizeVPNDNSSuffix(vpnDNSSuffix)
+	out := model.OverviewResponse{
+		GeneratedAt:  time.Now().UTC(),
+		VPNEnabled:   suffix != "",
+		VPNDNSSuffix: suffix,
+	}
 	var statsRoutes map[int32]model.RouteStats
 	if stats != nil {
 		edge := stats.SnapshotStats()
@@ -463,6 +512,7 @@ func buildOverview(state *State, stats StatsProvider) model.OverviewResponse {
 			Description:  svc.Description,
 			ExternalPort: svc.ExternalPort,
 			Health:       "unknown",
+			VPNHostnames: vpnHostnamesForRoute(svc.ExternalPort, svc.ServiceName, suffix),
 		}
 		statsRoute, attached := statsRoutes[svc.ExternalPort]
 		if attached {

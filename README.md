@@ -95,7 +95,12 @@ Edge defaults differ from the standalone binaries:
 Most edge flags also accept environment variables: `LB_BIND_ADDRESS`,
 `LB_SERVICE_BASE`, `LB_ACCOUNT`, `LB_BOOTSTRAP`, `LB_METRICS_ADDR`,
 `LB_REGISTRY_HTTP_ADDR`, `LB_REGISTRY_GRPC_ADDR`, `LB_SYNC_EVERY`,
-`LB_DIAL_TIMEOUT`, `LB_PROXY_PROTOCOL`.
+`LB_DIAL_TIMEOUT`, `LB_PROXY_PROTOCOL`, `LB_VPN_DNS_SUFFIX`.
+
+When `LB_VPN_DNS_SUFFIX` is set (the Strata chart sets it to `lb.strata.local`
+when Fencepost VPN is enabled), the dashboard and `/api/overview` show the VPN
+DNS names for each route: `<port>.<suffix>` and `<service>.<suffix>`. With VPN
+disabled the VPN DNS column stays hidden.
 
 External-port allocation ranges: standalone `cmd/registry` defaults to
 `10000–60000` (`--min-external-port`/`--max-external-port`); edge defaults to

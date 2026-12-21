@@ -308,11 +308,21 @@ func (c *client) status(out io.Writer, jsonOut bool) error {
 	fmt.Fprintf(out, "routes: %d  connections: %d  healthy: %d/%d  p95 dial: %.1f ms\n\n",
 		len(overview.Routes), overview.ActiveConnections, overview.HealthyBackends, overview.TotalBackends, overview.P95DialMs)
 	tw := tabwriter.NewWriter(out, 0, 2, 2, ' ', 0)
-	fmt.Fprintln(tw, "LISTENER\tSERVICE\tACCOUNT\tPROTO\tHEALTH\tCONNS\tBACKENDS")
+	if overview.VPNEnabled {
+		fmt.Fprintln(tw, "LISTENER\tVPN DNS\tSERVICE\tACCOUNT\tPROTO\tHEALTH\tCONNS\tBACKENDS")
+	} else {
+		fmt.Fprintln(tw, "LISTENER\tSERVICE\tACCOUNT\tPROTO\tHEALTH\tCONNS\tBACKENDS")
+	}
 	for _, route := range overview.Routes {
 		proto := strings.ToUpper(route.Protocol)
 		if proto == "" {
 			proto = "TCP"
+		}
+		if overview.VPNEnabled {
+			fmt.Fprintf(tw, ":%d\t%s\t%s\t%s\t%s\t%s\t%d\t%s\n",
+				route.ExternalPort, strings.Join(route.VPNHostnames, ", "), route.ServiceName, route.Account, proto, route.Health, route.ActiveConnections,
+				backendSummary(route.Backends))
+			continue
 		}
 		fmt.Fprintf(tw, ":%d\t%s\t%s\t%s\t%s\t%d\t%s\n",
 			route.ExternalPort, route.ServiceName, route.Account, proto, route.Health, route.ActiveConnections,
@@ -332,6 +342,9 @@ func printRoute(out io.Writer, route model.RouteStatsResponse) {
 	fmt.Fprintf(out, "protocol   %s\n", proto)
 	fmt.Fprintf(out, "health     %s\n", route.Health)
 	fmt.Fprintf(out, "conns      %d\n", route.ActiveConnections)
+	if len(route.VPNHostnames) > 0 {
+		fmt.Fprintf(out, "vpn dns    %s\n", strings.Join(route.VPNHostnames, ", "))
+	}
 	fmt.Fprintln(out, "backends:")
 	for _, backend := range route.Backends {
 		drained := ""
