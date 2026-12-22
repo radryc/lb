@@ -158,7 +158,7 @@ func HTTPServicesHandler(state *State) http.Handler {
 
 func newBaseHandler(state *State, opts HandlerOptions) http.Handler {
 	mux := http.NewServeMux()
-	srv := &Server{state: state, stats: opts.Stats, drains: opts.Drains, ttl: opts.DrainTTL}
+	srv := &Server{state: state, stats: opts.Stats, drains: opts.Drains, ttl: opts.DrainTTL, vpnDNSSuffix: opts.VPNDNSSuffix}
 
 	fonts, err := fs.Sub(fontFiles, "fonts")
 	if err != nil {
@@ -560,6 +560,9 @@ a { color: inherit; }
 .lb-route-service { display: grid; gap: 2px; }
 .lb-route-service strong { color: var(--strata-text); font-size: 12px; }
 .lb-route-service small { color: var(--strata-text-tertiary); font-family: var(--strata-font-mono); font-size: 12px; }
+.lb-vpn-names { display: grid; gap: 3px; }
+.lb-vpn-name { display: inline-flex; align-items: center; gap: 4px; font-family: var(--strata-font-mono); font-size: 12px; }
+.lb-vpn-name .lb-copy { margin-left: 0; }
 .lb-route-backends { display: grid; gap: 2px; font-family: var(--strata-font-mono); font-size: 12px; }
 .lb-backend-state { color: var(--strata-text-tertiary); font-size: 12px; }
 .lb-backend-state.is-active { color: var(--strata-healthy); }
@@ -940,6 +943,8 @@ const uiTail = `</div>
   var samples = [];
   var lastOverview = null;
   var expanded = Object.create(null);
+  var vpnEnabled = false;
+  var vpnDnsHead = document.getElementById("lbVpnDnsHead");
   var routeBody = document.getElementById("lbRouteBody");
   var routeEmpty = document.getElementById("lbRouteEmpty");
   var routeWrap = document.getElementById("lbRouteWrap");
@@ -1273,6 +1278,7 @@ const uiTail = `</div>
     if (health && (route.health || "unknown") !== health) return false;
     if (!search) return true;
     var haystack = [route.external_port, route.service_name, route.account, route.protocol, route.health]
+      .concat(route.vpn_hostnames || [])
       .concat((route.backends || []).map(function (b) { return b.target_ip + ":" + b.target_port + " " + b.state; }))
       .join(" ").toLowerCase();
     return haystack.indexOf(search) !== -1;
@@ -1295,9 +1301,20 @@ const uiTail = `</div>
       '</tr>';
   }
 
+  function vpnDnsCell(route) {
+    if (!vpnEnabled) return "";
+    var names = route.vpn_hostnames || [];
+    var content = names.length
+      ? names.map(function (name) {
+          return '<span class="lb-vpn-name"><code>' + esc(name) + '</code><button type="button" class="lb-copy" data-copy="' + esc(name) + '" title="Copy VPN DNS name">Copy</button></span>';
+        }).join("")
+      : '<span class="lb-backend-state">—</span>';
+    return '<td class="lb-vpn-cell"><div class="lb-vpn-names">' + content + '</div></td>';
+  }
+
   function routeDetail(route) {
     var backends = route.backends || [];
-    return '<tr class="lb-route-detail"><td colspan="7">' +
+    return '<tr class="lb-route-detail"><td colspan="' + (vpnEnabled ? 8 : 7) + '">' +
       '<div class="lb-route-detail__head"><strong>Backends for :' + route.external_port + '</strong><span>' + esc(route.service_name) + ' · ' + esc(route.account || "default") + '</span></div>' +
       '<table class="lb-backend-table"><thead><tr><th>Target</th><th>State</th><th>Connections</th><th>Failures</th><th></th></tr></thead><tbody>' +
       (backends.length ? backends.map(function (b) { return backendRow(route, b); }).join("") : '<tr><td colspan="5">No backends registered.</td></tr>') +
@@ -1313,6 +1330,7 @@ const uiTail = `</div>
     var isOpen = !!expanded[route.external_port];
     var row = '<tr data-route-row="' + route.external_port + '">' +
       listenerCell(route) +
+      vpnDnsCell(route) +
       '<td><div class="lb-route-service"><strong>' + esc(route.service_name) + '</strong><small>' + esc(route.account || "default") + '</small></div></td>' +
       '<td><span class="s-badge">' + esc(String(route.protocol || "tcp").toUpperCase()) + '</span></td>' +
       '<td><span class="lb-health ' + healthClass(route.health) + '">' + esc(route.health || "unknown") + '</span></td>' +
@@ -1472,6 +1490,11 @@ const uiTail = `</div>
     setError("");
     if (tokenBar) tokenBar.hidden = true;
     lastOverview = data;
+    vpnEnabled = !!data.vpn_enabled;
+    if (vpnDnsHead) {
+      vpnDnsHead.hidden = !vpnEnabled;
+      vpnDnsHead.title = vpnEnabled && data.vpn_dns_suffix ? "VPN MeshDNS names (*." + data.vpn_dns_suffix + ")" : "";
+    }
     var routes = data.routes || [];
     if (kpiRoutes) kpiRoutes.textContent = fmt(routes.length);
     if (kpiConnections) kpiConnections.textContent = fmt(data.active_connections || 0);
@@ -1692,7 +1715,7 @@ func renderUI(w http.ResponseWriter, groups []uiGroup) error {
       <div class="lb-route-empty" id="lbRouteEmpty">Loading route state…</div>
       <div class="lb-route-table-wrap" id="lbRouteWrap" hidden>
         <table class="lb-route-table">
-          <thead><tr><th>Listener</th><th>Service</th><th>Protocol</th><th>Health</th><th>Connections</th><th>Backends</th><th></th></tr></thead>
+          <thead><tr><th>Listener</th><th id="lbVpnDnsHead" hidden>VPN DNS</th><th>Service</th><th>Protocol</th><th>Health</th><th>Connections</th><th>Backends</th><th></th></tr></thead>
           <tbody id="lbRouteBody"></tbody>
         </table>
       </div>

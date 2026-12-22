@@ -56,6 +56,7 @@ func main() {
 		tlsKeyFile    = flag.String("tls-key-file", envOrDefault("LB_TLS_KEY_FILE", ""), "optional TLS private key file for registry gRPC and HTTP")
 		registryCA    = flag.String("registry-ca-file", envOrDefault("LB_REGISTRY_CA_FILE", ""), "optional CA bundle used to verify the registry TLS certificate (defaults to system roots)")
 		skipVerify    = flag.Bool("insecure-skip-verify", boolFromEnv("LB_INSECURE_SKIP_VERIFY", false), "disable registry TLS certificate verification (development only)")
+		vpnDNSSuffix  = flag.String("vpn-dns-suffix", envOrDefault("LB_VPN_DNS_SUFFIX", ""), "optional VPN MeshDNS suffix (for example lb.strata.local) used to show per-route VPN DNS names")
 	)
 	flag.Parse()
 
@@ -275,6 +276,10 @@ func main() {
 	}
 	handlerOpts := registry.HandlerOptions{
 		Stats: engine, Drains: drainStoreImpl, DrainTTL: ttl, PublicUI: true,
+		VPNDNSSuffix: *vpnDNSSuffix,
+	}
+	if strings.TrimSpace(*vpnDNSSuffix) != "" {
+		log.Printf("VPN DNS names enabled (suffix=%s)", strings.TrimSpace(*vpnDNSSuffix))
 	}
 	if authn != nil {
 		handlerOpts.Auth = authn.Wrap

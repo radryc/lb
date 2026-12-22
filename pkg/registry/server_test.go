@@ -51,6 +51,8 @@ func TestServicesUIUsesStrataTheme(t *testing.T) {
 		`theme-picker`,
 		`lbKpiRoutes`,
 		`lbRouteBody`,
+		`lbVpnDnsHead`,
+		`VPN DNS`,
 	} {
 		if !strings.Contains(html, want) {
 			t.Errorf("UI is missing %q", want)
